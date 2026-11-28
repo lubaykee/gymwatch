@@ -1,3 +1,4 @@
+```kotlin
 package com.gymwatch.app
 
 import android.app.Activity
@@ -98,10 +99,10 @@ class MainActivity : Activity() {
         MachineSpec("lowerback", "Addome e core", "Lower Back", "Lower Back", 3, 15, 25.0, 45,
             "Lombari ed erettori spinali.",
             "Rullo dietro le scapole, piedi bloccati. Estendi il busto indietro in modo fluido fino a 180°, senza strappi."),
-        MachineSpec("bike", "Cardio & Corpo libero", "Cyclette", "Cyclette", 1, 15, 5.0, 60,
+        MachineSpec("bike", "Cardio & Corpo libero", "Cyclette", "Cyclette", 1, 1, 0.0, 900,
             "Cardio a basso impatto e resistenza gambe.",
             "Sella all'altezza del fianco: al punto più basso del pedale il ginocchio deve restare leggermente flesso (~25°)."),
-        MachineSpec("treadmill", "Cardio & Corpo libero", "Tapis Roulant", "Tapis", 1, 20, 1.0, 60,
+        MachineSpec("treadmill", "Cardio & Corpo libero", "Tapis Roulant", "Tapis", 1, 1, 0.0, 1200,
             "Resistenza cardiovascolare e consumo calorico.",
             "Sguardo avanti (non sui piedi!), postura alta, pendenza 1–2% per simulare la corsa/camminata su strada."),
         MachineSpec("body_upper", "Cardio & Corpo libero", "Corpo Libero (Alto)", "Lib. Alto", 3, 12, 0.0, 60,
@@ -128,12 +129,16 @@ class MainActivity : Activity() {
     private var guideOpenedFromFocus = false
 
     private var countDownTimer: CountDownTimer? = null
-    private var timerState = "idle"
+    private var timerState = "idle" // idle, running, paused, finished
     private var remainingMs = 60000L
     private var totalRestMs = 60000L
+    private var timerExerciseId: String? = null
+    private var partialWakeLock: PowerManager.WakeLock? = null
 
     private lateinit var rootContainer: FrameLayout
-    private lateinit var focusRingFrame: SquareRingFrame
+    private var focusRingRef: SquareRingFrame? = null
+    private var focusTimerTv: TextView? = null
+    private var focusStatusTv: TextView? = null
 
     private var edIcon = "chest"
     private var edName = ""
@@ -171,10 +176,12 @@ class MainActivity : Activity() {
             Screen.GUIDE -> if (guideBackScreen == Screen.LIST) renderList() else renderHome()
             Screen.GUIDE_DETAIL -> {
                 val cur = currentExerciseId
-                if (guideOpenedFromFocus && cur != null) enterFocus(cur) else renderGuide()
+                if (guideOpenedFromFocus && cur != null) renderFocus() else renderGuide()
             }
         }
     }
+
+    private fun isCardio(iconId: String): Boolean = (iconId == "bike" || iconId == "treadmill")
 
     private fun drawVectorArrow(c: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, p: Paint, headLen: Double) {
         c.drawLine(x1, y1, x2, y2, p)
@@ -355,10 +362,7 @@ class MainActivity : Activity() {
         topBar.addView(makeBtn("⌂", surfaceColor, textColor, 13f, 8, 6, 9, borderColor) { renderHome() })
         topBar.addView(makeBtn("${routine.name} ▾", surfaceColor, accentColor, 11f, 8, 7, 8, borderColor) { showWorkoutPickerOverlay() }.apply {
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6); rightMargin = dp(6) }
-        })
-        topBar.addView(makeBtn("↺", surfaceColor, textColor, 13f, 8, 6, 9, borderColor) {
-            routine.exercises.forEach { it.completedSets = 0 }; saveData(); renderList(); showToastMsg("Serie azzerate!")
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) }
         })
         box.addView(topBar)
 
@@ -378,6 +382,7 @@ class MainActivity : Activity() {
             for (ex in sorted) {
                 val isDone = ex.completedSets >= ex.sets
                 val inProg = ex.completedSets > 0 && !isDone
+                val cardio = isCardio(ex.icon)
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     alpha = if (isDone) 0.52f else 1f
@@ -395,12 +400,18 @@ class MainActivity : Activity() {
 
                 val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
                 info.addView(TextView(this).apply { text = ex.name; setTextColor(textColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                val wStr = if (ex.weight > 0) "${fmtWeight(ex.weight)}kg • " else ""
-                info.addView(TextView(this).apply { text = "$wStr${ex.reps}r • ${ex.rest}s"; setTextColor(mutedColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f) })
+                val meta = if (cardio) {
+                    "${max(1, ex.rest / 60)} min • Cardio"
+                } else {
+                    val wStr = if (ex.weight > 0) "${fmtWeight(ex.weight)}kg • " else ""
+                    "$wStr${ex.reps}r • ${ex.rest}s"
+                }
+                info.addView(TextView(this).apply { text = meta; setTextColor(mutedColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f) })
                 card.addView(info)
 
+                val badgeText = if (isDone) "✓" else if (cardio) "${max(1, ex.rest / 60)}m" else "${ex.completedSets}/${ex.sets}"
                 card.addView(TextView(this).apply {
-                    text = if (isDone) "✓" else "${ex.completedSets}/${ex.sets}"
+                    text = badgeText
                     setTextColor(if (inProg) Color.parseColor("#1A1A1A") else if (isDone) accentColor else mutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isDone) 14f else 11f); typeface = Typeface.DEFAULT_BOLD
                     background = if (inProg) pillBg(accentColor, 6) else if (isDone) null else pillBg(deepColor, 6)
@@ -419,26 +430,73 @@ class MainActivity : Activity() {
         })
         footer.addView(makeBtn("ⓘ GUIDA", surfaceColor, textColor, 11f, 10, 9, 8, borderColor) { guideBackScreen = Screen.LIST; renderGuide() })
         box.addView(footer)
+
+        // Pulsante evidente Ripristina Workout
+        if (routine.exercises.any { it.completedSets > 0 }) {
+            box.addView(makeBtn("↺ RIPRISTINA WORKOUT", surfaceColor, accentColor, 11f, 10, 9, 8, accentColor) {
+                showResetConfirmOverlay()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            })
+        } else {
+            box.addView(makeBtn("↺ RIPRISTINA WORKOUT", surfaceColor, mutedColor, 10f, 10, 8, 8, borderColor) {
+                showToastMsg("Workout già pronto da zero!")
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            })
+        }
+
         setScreenContent(scroll)
+    }
+
+    private fun showResetConfirmOverlay() {
+        val overlay = makeOverlayBox("RIPRISTINA WORKOUT")
+        overlay.second.addView(TextView(this).apply {
+            text = "Vuoi azzerare tutte le serie completate di questa scheda?"
+            setTextColor(textColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(12))
+        })
+        val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        btns.addView(makeBtn("SÌ, AZZERA", accentColor, Color.parseColor("#1A1A1A"), 11f, 8, 9, 8) {
+            stopTimer()
+            activeRoutine().exercises.forEach { it.completedSets = 0 }
+            saveData()
+            rootContainer.removeView(overlay.first)
+            renderList()
+            showToastMsg("Workout ripristinato!")
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) } })
+        btns.addView(makeBtn("ANNULLA", surfaceColor, textColor, 11f, 8, 9, 8, borderColor) {
+            rootContainer.removeView(overlay.first)
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+        overlay.second.addView(btns)
+        rootContainer.addView(overlay.first)
     }
 
     // ==================== 2. FOCUS ====================
     private fun enterFocus(exId: String) {
-        stopTimer()
+        // Se c'è già un timer attivo proprio su questo esercizio, NON azzerarlo!
+        if (timerExerciseId != exId || (timerState != "running" && timerState != "paused" && timerState != "finished")) {
+            stopTimer()
+            val ex = activeRoutine().exercises.find { it.id == exId } ?: return
+            timerExerciseId = exId
+            totalRestMs = ex.rest * 1000L
+            remainingMs = totalRestMs
+            timerState = "idle"
+        }
         currentExerciseId = exId
-        val ex = activeRoutine().exercises.find { it.id == exId } ?: return
-        totalRestMs = ex.rest * 1000L; remainingMs = totalRestMs; timerState = "idle"
         renderFocus()
     }
 
     private fun renderFocus() {
         currentScreen = Screen.FOCUS
         val ex = activeRoutine().exercises.find { it.id == currentExerciseId } ?: return
+        val cardio = isCardio(ex.icon)
 
-        focusRingFrame = SquareRingFrame(this).apply {
+        val ringFrame = SquareRingFrame(this).apply {
             setBackgroundColor(bgColor)
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        focusRingRef = ringFrame
 
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
@@ -446,13 +504,14 @@ class MainActivity : Activity() {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
+        // Top nav: nota che cliccare "ⓘ" NON ferma il countdown!
         val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         topRow.addView(makeBtn("⇄ CAMBIA", surfaceColor, textColor, 10f, 8, 4, 8, borderColor) {
-            stopTimer(); currentExerciseId = null; renderList()
+            stopTimer(); currentExerciseId = null; timerExerciseId = null; renderList()
         })
         topRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         topRow.addView(makeBtn("ⓘ", surfaceColor, textColor, 11f, 8, 4, 8, borderColor) {
-            stopTimer(); guideOpenedFromFocus = true; activeGuideSpec = specFor(ex.icon); renderGuideDetail()
+            guideOpenedFromFocus = true; activeGuideSpec = specFor(ex.icon); renderGuideDetail()
         }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(4) } })
         topRow.addView(makeBtn("✎", surfaceColor, textColor, 11f, 8, 4, 8, borderColor) {
             stopTimer(); openEditor(ex.id, null)
@@ -467,125 +526,246 @@ class MainActivity : Activity() {
         })
         inner.addView(titleRow)
 
-        val pillsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
-        pillsRow.addView(makeBtn("${fmtWeight(ex.weight)} kg ✎", surfaceColor, accentColor, 11f, 8, 4, 8, borderColor) { showQuickWeightOverlay(ex) }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
-        })
-        pillsRow.addView(makeBtn("${ex.reps} rep ✎", surfaceColor, textColor, 11f, 8, 4, 8, borderColor) { showQuickRepsOverlay(ex) })
-        inner.addView(pillsRow)
-
-        val setsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(2)) }
-        for (i in 1..ex.sets) {
-            val isDone = i <= ex.completedSets
-            val isNext = i == ex.completedSets + 1
-            setsRow.addView(TextView(this).apply {
-                text = if (isDone) "✓" else "$i"
-                setTextColor(if (isDone) Color.parseColor("#1A1A1A") else if (isNext) textColor else mutedColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-                background = pillBg(if (isDone) accentColor else surfaceColor, 7, if (isDone || isNext) accentColor else Color.parseColor("#444444"), if (isDone || isNext) 2 else 1)
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(2); rightMargin = dp(2) }
-                setOnClickListener { ex.completedSets = if (i <= ex.completedSets) i - 1 else i; saveData(); renderFocus() }
+        if (cardio) {
+            val mins = max(1, ex.rest / 60)
+            inner.addView(makeBtn("DURATA: $mins MIN ✎", surfaceColor, accentColor, 11f, 8, 5, 10, borderColor) {
+                showQuickCardioMinOverlay(ex)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(4); bottomMargin = dp(4)
+                }
             })
-        }
-        inner.addView(setsRow)
+        } else {
+            val pillsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
+            pillsRow.addView(makeBtn("${fmtWeight(ex.weight)} kg ✎", surfaceColor, accentColor, 11f, 8, 4, 8, borderColor) { showQuickWeightOverlay(ex) }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) }
+            })
+            pillsRow.addView(makeBtn("${ex.reps} rep ✎", surfaceColor, textColor, 11f, 8, 4, 8, borderColor) { showQuickRepsOverlay(ex) })
+            inner.addView(pillsRow)
 
-        inner.addView(TextView(this).apply {
+            val setsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(2)) }
+            for (i in 1..ex.sets) {
+                val isDone = i <= ex.completedSets
+                val isNext = i == ex.completedSets + 1
+                setsRow.addView(TextView(this).apply {
+                    text = if (isDone) "✓" else "$i"
+                    setTextColor(if (isDone) Color.parseColor("#1A1A1A") else if (isNext) textColor else mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                    background = pillBg(if (isDone) accentColor else surfaceColor, 7, if (isDone || isNext) accentColor else Color.parseColor("#444444"), if (isDone || isNext) 2 else 1)
+                    layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(2); rightMargin = dp(2) }
+                    setOnClickListener { ex.completedSets = if (i <= ex.completedSets) i - 1 else i; saveData(); renderFocus() }
+                })
+            }
+            inner.addView(setsRow)
+        }
+
+        val timerTv = TextView(this).apply {
             text = if (timerState == "finished") "00:00" else fmtTime(remainingMs)
             setTextColor(if (timerState == "finished") accentColor else textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f); typeface = Typeface.DEFAULT_BOLD; fontFeatureSettings = "tnum"; gravity = Gravity.CENTER
-        })
+        }
+        focusTimerTv = timerTv
+        inner.addView(timerTv)
 
         val nextSetNum = ex.completedSets + 1
         val isLastPending = ex.completedSets == ex.sets - 1
-        val statusText = when (timerState) {
-            "running" -> "RECUPERO IN CORSO"
-            "paused" -> "IN PAUSA"
-            "finished" -> if (isLastPending) "TEMPO SCADUTO • ULTIMA (${ex.sets}ª)!" else "VAI! FAI LA ${nextSetNum}ª SERIE"
-            else -> when {
-                ex.completedSets >= ex.sets -> "MACCHINARIO COMPLETATO ✓"
-                isLastPending && ex.sets > 1 -> "ULTIMA SERIE (${ex.sets}/${ex.sets})"
-                else -> "FAI LA ${nextSetNum}ª SERIE"
+        val statusText = if (cardio) {
+            when (timerState) {
+                "running" -> "CARDIO IN CORSO"
+                "paused" -> "CARDIO IN PAUSA"
+                "finished" -> "ALLENAMENTO CARDIO TERMINATO ✓"
+                else -> if (ex.completedSets >= ex.sets) "COMPLETATO ✓" else "PREMI AVVIA PER INIZIARE"
+            }
+        } else {
+            when (timerState) {
+                "running" -> "RECUPERO IN CORSO"
+                "paused" -> "IN PAUSA"
+                "finished" -> if (isLastPending) "TEMPO SCADUTO • FAI L'ULTIMA (${ex.sets}ª)!" else "TEMPO SCADUTO • FAI LA ${nextSetNum}ª SERIE!"
+                else -> when {
+                    ex.completedSets >= ex.sets -> "MACCHINARIO COMPLETATO ✓"
+                    isLastPending && ex.sets > 1 -> "ULTIMA SERIE (${ex.sets}/${ex.sets})"
+                    else -> "FAI LA ${nextSetNum}ª SERIE"
+                }
             }
         }
-        inner.addView(TextView(this).apply {
+        val statusTv = TextView(this).apply {
             text = statusText; setTextColor(if (timerState == "running" || timerState == "finished") accentColor else mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(4))
-        })
+        }
+        focusStatusTv = statusTv
+        inner.addView(statusTv)
 
         val prog = when (timerState) {
             "finished" -> 0f
             "idle" -> 1f
             else -> if (totalRestMs > 0) remainingMs.toFloat() / totalRestMs else 1f
         }
-        focusRingFrame.setProgress(prog)
+        ringFrame.setProgress(prog)
         inner.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
 
+        // Pulsanti principali
         val mainBtnText: String
         var mainBg = accentColor
         var mainFg = Color.parseColor("#1A1A1A")
-        when (timerState) {
-            "running" -> { mainBtnText = "PAUSA"; mainBg = surface2Color; mainFg = textColor }
-            "paused" -> mainBtnText = "RIPRENDI"
-            else -> mainBtnText = when {
-                ex.completedSets >= ex.sets -> "✓ PROSSIMO MACCHINARIO"
-                isLastPending && ex.sets > 1 -> "✓ COMPLETA ${ex.sets}ª & FINE"
-                ex.sets == 1 -> "✓ COMPLETA MACCHINARIO"
-                else -> "FINE ${nextSetNum}ª • RECUPERO (${ex.rest}s)"
+        if (cardio) {
+            when (timerState) {
+                "running" -> { mainBtnText = "PAUSA"; mainBg = surface2Color; mainFg = textColor }
+                "paused" -> mainBtnText = "RIPRENDI"
+                "finished" -> mainBtnText = "✓ COMPLETA & ESCI"
+                else -> mainBtnText = if (ex.completedSets >= ex.sets) "▶ RIAVVIA CARDIO" else "▶ AVVIA CRONOMETRO"
+            }
+        } else {
+            when (timerState) {
+                "running" -> { mainBtnText = "PAUSA"; mainBg = surface2Color; mainFg = textColor }
+                "paused" -> mainBtnText = "RIPRENDI"
+                "finished" -> mainBtnText = "OK • VAI ALLA ${nextSetNum}ª SERIE"
+                else -> mainBtnText = when {
+                    ex.completedSets >= ex.sets -> "✓ PROSSIMO MACCHINARIO"
+                    isLastPending && ex.sets > 1 -> "✓ COMPLETA ${ex.sets}ª & FINE"
+                    ex.sets == 1 -> "✓ COMPLETA MACCHINARIO"
+                    else -> "FINE ${nextSetNum}ª • RECUPERO (${ex.rest}s)"
+                }
             }
         }
-        inner.addView(makeBtn(mainBtnText, mainBg, mainFg, 11f, 10, 10, 8) { handleMainFocusAction(ex) }.apply {
+
+        inner.addView(makeBtn(mainBtnText, mainBg, mainFg, 11f, 10, 10, 8) {
+            handleMainFocusAction(ex)
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
         })
 
         val subRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        if (timerState == "running" || timerState == "paused") {
-            subRow.addView(makeBtn("SALTA", Color.TRANSPARENT, mutedColor, 10f, 7, 4, 8, borderColor) {
-                stopTimer(); timerState = "idle"; remainingMs = ex.rest * 1000L; renderFocus()
-            }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
-        } else if (ex.completedSets >= ex.sets - 1 || ex.sets == 1) {
-            subRow.addView(makeBtn("SOLO TIMER", Color.TRANSPARENT, mutedColor, 10f, 7, 4, 8, borderColor) {
-                totalRestMs = ex.rest * 1000L; remainingMs = totalRestMs; startCountdown()
-            }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
+        if (cardio) {
+            if (timerState == "running" || timerState == "paused") {
+                subRow.addView(makeBtn("AZZERA", Color.TRANSPARENT, mutedColor, 10f, 7, 4, 8, borderColor) {
+                    stopTimer(); timerState = "idle"; remainingMs = ex.rest * 1000L; renderFocus()
+                }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
+            }
+            if (timerState != "finished") {
+                subRow.addView(makeBtn("✓ SEGNA FATTO", Color.TRANSPARENT, mutedColor, 10f, 7, 4, 8, borderColor) {
+                    stopTimer(); ex.completedSets = ex.sets; saveData(); showToastMsg("${ex.name} ✓ Completato!"); currentExerciseId = null; timerExerciseId = null; renderList()
+                })
+            }
+        } else {
+            if (timerState == "running" || timerState == "paused") {
+                subRow.addView(makeBtn("SALTA", Color.TRANSPARENT, mutedColor, 10f, 7, 4, 8, borderColor) {
+                    stopTimer(); timerState = "idle"; remainingMs = ex.rest * 1000L; renderFocus()
+                }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
+            } else if (timerState == "finished") {
+                subRow.addView(makeBtn("GIÀ FATTA → RECUPERO", Color.TRANSPARENT, mutedColor, 9.5f, 7, 4, 8, borderColor) {
+                    // Solo se l'utente esplicitamente dice che ha già fatto la serie senza aver toccato prima!
+                    if (ex.completedSets == ex.sets - 1) {
+                        ex.completedSets = ex.sets; saveData(); showToastMsg("${ex.name} ✓ Completato!"); currentExerciseId = null; timerExerciseId = null; renderList()
+                    } else if (ex.completedSets < ex.sets) {
+                        ex.completedSets += 1; saveData(); totalRestMs = ex.rest * 1000L; remainingMs = totalRestMs; startCountdown()
+                    }
+                }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
+            } else if (ex.completedSets >= ex.sets - 1 || ex.sets == 1) {
+                subRow.addView(makeBtn("SOLO TIMER", Color.TRANSPARENT, mutedColor, 10f, 7, 4, 8, borderColor) {
+                    totalRestMs = ex.rest * 1000L; remainingMs = totalRestMs; startCountdown()
+                }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
+            }
+
+            subRow.addView(makeBtn("↩ ANNULLA", Color.TRANSPARENT, mutedColor, 10f, 7, 4, 8, borderColor) {
+                if (timerState == "running" || timerState == "paused" || timerState == "finished") {
+                    stopTimer(); timerState = "idle"; remainingMs = ex.rest * 1000L
+                }
+                if (ex.completedSets > 0) { ex.completedSets -= 1; saveData() }
+                renderFocus()
+            })
         }
-        subRow.addView(makeBtn("↩ ANNULLA CHECK", Color.TRANSPARENT, mutedColor, 10f, 7, 4, 8, borderColor) {
-            if (timerState == "running" || timerState == "paused") { stopTimer(); timerState = "idle"; remainingMs = ex.rest * 1000L }
-            if (ex.completedSets > 0) { ex.completedSets -= 1; saveData() }
-            renderFocus()
-        })
         inner.addView(subRow)
 
-        focusRingFrame.addView(inner)
-        setScreenContent(focusRingFrame)
+        ringFrame.addView(inner)
+        setScreenContent(ringFrame)
     }
 
     private fun handleMainFocusAction(ex: ExerciseItem) {
+        val cardio = isCardio(ex.icon)
         when (timerState) {
-            "running" -> { countDownTimer?.cancel(); countDownTimer = null; timerState = "paused"; setKeepScreenOn(false); renderFocus() }
+            "running" -> {
+                countDownTimer?.cancel(); countDownTimer = null
+                releaseCpuWakeLock()
+                timerState = "paused"
+                renderFocus()
+            }
             "paused" -> startCountdown()
-            else -> {
-                if (ex.completedSets == ex.sets - 1 && ex.sets > 1) {
-                    ex.completedSets = ex.sets; saveData(); stopTimer()
-                    showToastMsg("${ex.name} ✓ Completato!"); currentExerciseId = null; renderList(); return
+            "finished" -> {
+                if (cardio) {
+                    ex.completedSets = ex.sets; saveData()
+                    showToastMsg("${ex.name} ✓ Completato!")
+                    currentExerciseId = null; timerExerciseId = null; timerState = "idle"
+                    renderList()
+                } else {
+                    // NON spunta la serie successiva! Resetta solo il timer per prepararti a farla!
+                    timerState = "idle"
+                    remainingMs = ex.rest * 1000L
+                    renderFocus()
                 }
-                if (ex.completedSets >= ex.sets) { currentExerciseId = null; renderList(); return }
-                ex.completedSets += 1; saveData()
-                totalRestMs = ex.rest * 1000L; remainingMs = totalRestMs; startCountdown()
+            }
+            else -> {
+                if (cardio) {
+                    totalRestMs = ex.rest * 1000L
+                    remainingMs = totalRestMs
+                    startCountdown()
+                } else {
+                    if (ex.completedSets == ex.sets - 1 && ex.sets > 1) {
+                        ex.completedSets = ex.sets; saveData(); stopTimer()
+                        showToastMsg("${ex.name} ✓ Completato!")
+                        currentExerciseId = null; timerExerciseId = null
+                        renderList(); return
+                    }
+                    if (ex.completedSets >= ex.sets) {
+                        currentExerciseId = null; timerExerciseId = null; renderList(); return
+                    }
+                    ex.completedSets += 1; saveData()
+                    totalRestMs = ex.rest * 1000L
+                    remainingMs = totalRestMs
+                    startCountdown()
+                }
             }
         }
     }
 
     private fun startCountdown() {
-        countDownTimer?.cancel(); timerState = "running"; setKeepScreenOn(true); renderFocus()
-        countDownTimer = object : CountDownTimer(remainingMs, 200) {
-            override fun onTick(m: Long) { remainingMs = m; if (currentScreen == Screen.FOCUS) renderFocus() }
+        countDownTimer?.cancel()
+        timerState = "running"
+        acquireCpuWakeLock(remainingMs)
+        renderFocus()
+
+        countDownTimer = object : CountDownTimer(remainingMs, 250) {
+            override fun onTick(m: Long) {
+                remainingMs = m
+                if (currentScreen == Screen.FOCUS && currentExerciseId == timerExerciseId) {
+                    focusTimerTv?.text = fmtTime(m)
+                    val p = if (totalRestMs > 0) m.toFloat() / totalRestMs else 0f
+                    focusRingRef?.setProgress(p)
+                }
+            }
+
             override fun onFinish() {
-                remainingMs = 0L; timerState = "finished"; setKeepScreenOn(false)
-                vibrateAlert(); playBeep(); if (currentScreen == Screen.FOCUS) renderFocus()
+                remainingMs = 0L
+                timerState = "finished"
+                releaseCpuWakeLock()
+                val ex = activeRoutine().exercises.find { it.id == timerExerciseId }
+                if (ex != null && isCardio(ex.icon)) {
+                    ex.completedSets = ex.sets
+                    saveData()
+                }
+                vibrateAlert()
+                playBeep()
+                if (currentScreen == Screen.FOCUS && currentExerciseId == timerExerciseId) {
+                    renderFocus()
+                }
             }
         }.start()
     }
 
-    private fun stopTimer() { countDownTimer?.cancel(); countDownTimer = null; setKeepScreenOn(false) }
+    private fun stopTimer() {
+        countDownTimer?.cancel()
+        countDownTimer = null
+        releaseCpuWakeLock()
+    }
 
     // ==================== 3. EDITOR ====================
     private fun openEditor(exId: String?, prefill: MachineSpec?) {
@@ -602,6 +782,7 @@ class MainActivity : Activity() {
     private fun renderEditor() {
         currentScreen = Screen.EDITOR
         val (scroll, box) = scrollContainer(10, 10)
+        val cardio = isCardio(edIcon)
 
         val topBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(8)) }
         topBar.addView(makeBtn("←", surfaceColor, textColor, 13f, 8, 5, 9, borderColor) {
@@ -645,10 +826,17 @@ class MainActivity : Activity() {
                     setPadding(dp(4), dp(6), dp(4), dp(5))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx % 3 < 2) rightMargin = dp(5) }
                     setOnClickListener {
+                        val wasCardio = isCardio(edIcon)
+                        val nowCardio = isCardio(spec.id)
                         edIcon = spec.id
                         val curText = nameInput.text.toString().trim()
                         val isCat = catalog.any { it.name.equals(curText, ignoreCase = true) }
                         edName = if (curText.isEmpty() || isCat) spec.name else curText
+                        if (nowCardio && !wasCardio) {
+                            edRest = spec.defRest; edSets = 1; edReps = 1; edWeight = 0.0
+                        } else if (!nowCardio && wasCardio) {
+                            edRest = 60; edSets = 4; edReps = 10; edWeight = 30.0
+                        }
                         renderEditor()
                     }
                 }
@@ -669,46 +857,73 @@ class MainActivity : Activity() {
         box.addView(TextView(this).apply { text = "NOME ESERCIZIO"; setTextColor(mutedColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f); typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(4), 0, dp(3)) })
         box.addView(nameInput)
 
-        val wLabel = TextView(this).apply { text = "${fmtWeight(edWeight)} kg"; setTextColor(textColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(6)) }
-        val wCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = pillBg(surfaceColor, 10, borderColor, 1); setPadding(dp(8), dp(6), dp(8), dp(8))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
-        }
-        wCard.addView(wLabel)
-        val wRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(-5.0, -2.5, 2.5, 5.0).forEachIndexed { idx, d ->
-            val lbl = if (d > 0) "+${fmtWeight(d)}" else fmtWeight(d)
-            wRow.addView(makeBtn(lbl, deepColor, if (d > 0) accentColor else textColor, 11f, 7, 6, 4, borderColor) {
-                edWeight = max(0.0, ((edWeight + d) * 10).roundToInt() / 10.0); wLabel.text = "${fmtWeight(edWeight)} kg"
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < 3) rightMargin = dp(4) } })
-        }
-        wCard.addView(wRow); box.addView(wCard)
+        if (cardio) {
+            var mins = max(1, edRest / 60)
+            val mLabel = TextView(this).apply { text = "$mins min"; setTextColor(textColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(6)) }
+            val mCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; background = pillBg(surfaceColor, 10, borderColor, 1); setPadding(dp(8), dp(6), dp(8), dp(8))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            }
+            mCard.addView(TextView(this).apply { text = "DURATA CRONOMETRO (MINUTI)"; setTextColor(mutedColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER })
+            mCard.addView(mLabel)
+            val mRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            listOf(-5, -1, 1, 5).forEachIndexed { idx, d ->
+                val lbl = if (d > 0) "+${d}m" else "${d}m"
+                mRow.addView(makeBtn(lbl, deepColor, if (d > 0) accentColor else textColor, 11f, 7, 6, 4, borderColor) {
+                    mins = min(120, max(1, mins + d))
+                    edRest = mins * 60
+                    mLabel.text = "$mins min"
+                }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < 3) rightMargin = dp(4) } })
+            }
+            mCard.addView(mRow); box.addView(mCard)
+        } else {
+            val wLabel = TextView(this).apply { text = "${fmtWeight(edWeight)} kg"; setTextColor(textColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(6)) }
+            val wCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; background = pillBg(surfaceColor, 10, borderColor, 1); setPadding(dp(8), dp(6), dp(8), dp(8))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            }
+            wCard.addView(wLabel)
+            val wRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            listOf(-5.0, -2.5, 2.5, 5.0).forEachIndexed { idx, d ->
+                val lbl = if (d > 0) "+${fmtWeight(d)}" else fmtWeight(d)
+                wRow.addView(makeBtn(lbl, deepColor, if (d > 0) accentColor else textColor, 11f, 7, 6, 4, borderColor) {
+                    edWeight = max(0.0, ((edWeight + d) * 10).roundToInt() / 10.0); wLabel.text = "${fmtWeight(edWeight)} kg"
+                }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < 3) rightMargin = dp(4) } })
+            }
+            wCard.addView(wRow); box.addView(wCard)
 
-        val srRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } }
-        srRow.addView(makeStepper("SERIE", { "$edSets" }) { d -> edSets = min(10, max(1, edSets + d)) }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) } })
-        srRow.addView(makeStepper("RIPETIZIONI", { "$edReps" }) { d -> edReps = min(99, max(1, edReps + d)) }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
-        box.addView(srRow)
+            val srRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } }
+            srRow.addView(makeStepper("SERIE", { "$edSets" }) { d -> edSets = min(10, max(1, edSets + d)) }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) } })
+            srRow.addView(makeStepper("RIPETIZIONI", { "$edReps" }) { d -> edReps = min(99, max(1, edReps + d)) }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+            box.addView(srRow)
 
-        box.addView(makeStepper("RECUPERO (SEC)", { "${edRest}s" }) { d -> edRest = min(300, max(15, edRest + d * 15)) }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
-        })
+            box.addView(makeStepper("RECUPERO (SEC)", { "${edRest}s" }) { d -> edRest = min(300, max(15, edRest + d * 15)) }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+            })
+        }
 
         val actRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actRow.addView(makeBtn("SALVA", accentColor, Color.parseColor("#1A1A1A"), 12f, 10, 10, 10) {
             val finalName = nameInput.text.toString().trim().ifEmpty { specFor(edIcon).name }
             val routine = activeRoutine()
+            val finalSets = if (isCardio(edIcon)) 1 else edSets
             if (editingExerciseId != null) {
                 val ex = routine.exercises.find { it.id == editingExerciseId }
                 if (ex != null) {
-                    ex.icon = edIcon; ex.name = finalName; ex.weight = edWeight; ex.sets = edSets; ex.reps = edReps; ex.rest = edRest
+                    ex.icon = edIcon; ex.name = finalName; ex.weight = edWeight; ex.sets = finalSets; ex.reps = edReps; ex.rest = edRest
                     if (ex.completedSets > ex.sets) ex.completedSets = ex.sets
                 }
             } else {
-                routine.exercises.add(ExerciseItem("e${System.currentTimeMillis()}", edIcon, finalName, edWeight, edSets, edReps, edRest, 0))
+                routine.exercises.add(ExerciseItem("e${System.currentTimeMillis()}", edIcon, finalName, edWeight, finalSets, edReps, edRest, 0))
             }
             saveData(); showToastMsg("Salvato!")
             val cur = currentExerciseId
-            if (cur != null && editingExerciseId == cur) enterFocus(cur) else renderList()
+            if (cur != null && editingExerciseId == cur) {
+                timerExerciseId = null // forza ricaricamento nuovi tempi
+                enterFocus(cur)
+            } else {
+                renderList()
+            }
         }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
 
         if (editingExerciseId != null) {
@@ -784,7 +999,7 @@ class MainActivity : Activity() {
 
         val topBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(6)) }
         topBar.addView(makeBtn("←", surfaceColor, textColor, 13f, 8, 5, 9, borderColor) {
-            val cur = currentExerciseId; if (guideOpenedFromFocus && cur != null) enterFocus(cur) else renderGuide()
+            val cur = currentExerciseId; if (guideOpenedFromFocus && cur != null) renderFocus() else renderGuide()
         })
         topBar.addView(TextView(this).apply { text = spec.cat.uppercase(); setTextColor(accentColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
         topBar.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(28), 1) })
@@ -805,9 +1020,11 @@ class MainActivity : Activity() {
 
         box.addView(makeInfoCard("A COSA SERVE", spec.target))
         box.addView(makeInfoCard("POSIZIONE, PRESA & MOVIMENTO", spec.tips))
-        box.addView(makeBtn("+ AGGIUNGI ALLA SCHEDA", accentColor, Color.parseColor("#1A1A1A"), 11f, 10, 10, 8) {
-            currentExerciseId = null; openEditor(null, spec)
-        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) } })
+        if (!guideOpenedFromFocus) {
+            box.addView(makeBtn("+ AGGIUNGI ALLA SCHEDA", accentColor, Color.parseColor("#1A1A1A"), 11f, 10, 10, 8) {
+                currentExerciseId = null; openEditor(null, spec)
+            }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) } })
+        }
         setScreenContent(scroll)
     }
 
@@ -821,6 +1038,28 @@ class MainActivity : Activity() {
     }
 
     // ==================== OVERLAYS ====================
+    private fun showQuickCardioMinOverlay(ex: ExerciseItem) {
+        val overlay = makeOverlayBox("DURATA CARDIO")
+        var mins = max(1, ex.rest / 60)
+        val valTv = TextView(this).apply { text = "$mins min"; setTextColor(textColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(10)) }
+        overlay.second.addView(valTv)
+
+        val r1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) } }
+        r1.addView(makeBtn("-5 min", surfaceColor, textColor, 12f, 8, 9, 4, borderColor) { mins = max(1, mins - 5); ex.rest = mins * 60; saveData(); valTv.text = "$mins min" }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) } })
+        r1.addView(makeBtn("+5 min", accentColor, Color.parseColor("#1A1A1A"), 12f, 8, 9, 4) { mins = min(120, mins + 5); ex.rest = mins * 60; saveData(); valTv.text = "$mins min" }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+
+        val r2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) } }
+        r2.addView(makeBtn("-1 min", surfaceColor, textColor, 12f, 8, 9, 4, borderColor) { mins = max(1, mins - 1); ex.rest = mins * 60; saveData(); valTv.text = "$mins min" }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(6) } })
+        r2.addView(makeBtn("+1 min", accentColor, Color.parseColor("#1A1A1A"), 12f, 8, 9, 4) { mins = min(120, mins + 1); ex.rest = mins * 60; saveData(); valTv.text = "$mins min" }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+
+        overlay.second.addView(r1); overlay.second.addView(r2)
+        overlay.second.addView(makeBtn("FATTO", accentColor, Color.parseColor("#1A1A1A"), 12f, 10, 9, 18) {
+            if (timerState == "idle") { totalRestMs = ex.rest * 1000L; remainingMs = totalRestMs }
+            rootContainer.removeView(overlay.first); renderFocus()
+        })
+        rootContainer.addView(overlay.first)
+    }
+
     private fun showQuickWeightOverlay(ex: ExerciseItem) {
         val overlay = makeOverlayBox("MODIFICA CARICO")
         val valTv = TextView(this).apply { text = "${fmtWeight(ex.weight)} kg"; setTextColor(textColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(10)) }
@@ -935,9 +1174,23 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
     }
 
-    private fun setKeepScreenOn(enable: Boolean) {
-        if (enable) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    // WakeLock solo per CPU (lascia spegnere lo schermo risparmiando batteria!)
+    private fun acquireCpuWakeLock(durationMs: Long) {
+        try {
+            releaseCpuWakeLock()
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            partialWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GymWatch::TimerLock").apply {
+                setReferenceCounted(false)
+                acquire(durationMs + 5000L)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun releaseCpuWakeLock() {
+        try {
+            if (partialWakeLock?.isHeld == true) partialWakeLock?.release()
+            partialWakeLock = null
+        } catch (_: Exception) {}
     }
 
     // ==================== SQUARE RING ====================
@@ -1111,3 +1364,4 @@ class MainActivity : Activity() {
         }
     }
 }
+```
