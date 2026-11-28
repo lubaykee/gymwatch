@@ -1,4 +1,3 @@
-```kotlin
 package com.gymwatch.app
 
 import android.app.Activity
