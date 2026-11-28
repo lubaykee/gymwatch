@@ -1363,4 +1363,3 @@ class MainActivity : Activity() {
         }
     }
 }
-```
