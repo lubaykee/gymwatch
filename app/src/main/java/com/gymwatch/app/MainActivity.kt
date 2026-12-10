@@ -442,30 +442,31 @@ class MainActivity : Activity() {
         val ringFrame = SquareRingFrame(this).apply { setBackgroundColor(GymPalette.bg); layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
         focusRingRef = ringFrame
 
-        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(12), dp(9), dp(12), dp(9)); layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+        val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(12), dp(10), dp(12), dp(10)); layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
 
+        // Top nav: UNA SOLA matita gialla evidente!
         val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        topRow.addView(makeBtn("⇄ CAMBIA", GymPalette.surface, GymPalette.text, 10f, 8, 4, 8, GymPalette.border) { currentExerciseId = null; renderList() })
+        topRow.addView(makeBtn("⇄ CAMBIA", GymPalette.surface, GymPalette.text, 10f, 8, 5, 8, GymPalette.border) { currentExerciseId = null; renderList() })
         topRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-        topRow.addView(makeBtn("ⓘ", GymPalette.surface, GymPalette.text, 11f, 8, 4, 8, GymPalette.border) {
+        topRow.addView(makeBtn("ⓘ", GymPalette.surface, GymPalette.text, 11f, 8, 5, 9, GymPalette.border) {
             guideOpenedFromFocus = true; activeGuideSpec = GymData.specFor(ex.icon); renderGuideDetail()
-        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(4) } })
-        topRow.addView(makeBtn("✎", GymPalette.surface, GymPalette.text, 11f, 8, 4, 8, GymPalette.border) { openEditor(ex.id, null) })
+        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(5) } })
+        topRow.addView(makeBtn("✎", GymPalette.surface, GymPalette.accent, 12f, 8, 4, 10, GymPalette.accent) { openEditor(ex.id, null) })
         inner.addView(topRow)
 
-        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(3), 0, dp(2)) }
-        titleRow.addView(MachineIconView(this, ex.icon).apply { layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(5) } })
-        titleRow.addView(TextView(this).apply { text = ex.name.uppercase(); setTextColor(GymPalette.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }
+        titleRow.addView(MachineIconView(this, ex.icon).apply { layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(6) } })
+        titleRow.addView(TextView(this).apply { text = ex.name.uppercase(); setTextColor(GymPalette.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         inner.addView(titleRow)
 
         val now = System.currentTimeMillis()
         if (cardio) {
             val targetMin = ex.rest / 60
-            inner.addView(makeBtn(if (targetMin > 0) "OBIETTIVO: $targetMin MIN ✎" else "CRONOMETRO LIBERO ✎", GymPalette.surface, GymPalette.accent, 10.5f, 8, 4, 10, GymPalette.border) { showQuickCardioMinOverlay(ex) }.apply {
+            inner.addView(makeBtn(if (targetMin > 0) "OBIETTIVO: $targetMin MIN" else "CRONOMETRO LIBERO", GymPalette.surface, GymPalette.accent, 11f, 8, 4, 10, GymPalette.border) { showQuickCardioMinOverlay(ex) }.apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3); bottomMargin = dp(4) }
             })
             val elapsed = when (ts.state) { "running" -> max(0L, ts.pausedMs + (now - ts.startWallMs)); "paused" -> ts.pausedMs; else -> 0L }
-            val timerTv = TextView(this).apply { text = fmtTime(elapsed, ceilMode = false); setTextColor(if (ts.alertFired) GymPalette.accent else GymPalette.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f); typeface = Typeface.DEFAULT_BOLD; fontFeatureSettings = "tnum"; gravity = Gravity.CENTER }
+            val timerTv = TextView(this).apply { text = fmtTime(elapsed, ceilMode = false); setTextColor(if (ts.alertFired) GymPalette.accent else GymPalette.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f); typeface = Typeface.DEFAULT_BOLD; fontFeatureSettings = "tnum"; gravity = Gravity.CENTER }
             focusTimerTv = timerTv; inner.addView(timerTv)
 
             val stText = when {
@@ -475,7 +476,7 @@ class MainActivity : Activity() {
                 ex.completedSets >= ex.sets -> "CARDIO COMPLETATO ✓"
                 else -> "PREMI AVVIA PER INIZIARE"
             }
-            val statusTv = TextView(this).apply { text = stText; setTextColor(if (ts.state == "running" || ts.alertFired) GymPalette.accent else GymPalette.muted); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(4)) }
+            val statusTv = TextView(this).apply { text = stText; setTextColor(if (ts.state == "running" || ts.alertFired) GymPalette.accent else GymPalette.muted); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(4)) }
             focusStatusTv = statusTv; inner.addView(statusTv)
 
             ringFrame.setProgress(if (ts.totalMs > 0) min(1f, elapsed.toFloat() / ts.totalMs) else 1f)
@@ -494,67 +495,74 @@ class MainActivity : Activity() {
             })
             inner.addView(subRow)
         } else {
-            val pillsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(3)) }
-            pillsRow.addView(makeBtn("${fmtWeight(ex.weight)} kg ✎", GymPalette.surface, GymPalette.accent, 11f, 8, 4, 8, GymPalette.border) { showQuickWeightOverlay(ex) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
-            pillsRow.addView(makeBtn("${ex.reps} rep ✎", GymPalette.surface, GymPalette.text, 11f, 8, 4, 8, GymPalette.border) { showQuickRepsOverlay(ex) })
+            // Pill pulite senza matite doppie (comunque toccabili per modifica rapida!)
+            val pillsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
+            pillsRow.addView(makeBtn("${fmtWeight(ex.weight)} kg", GymPalette.surface, GymPalette.accent, 11.5f, 8, 4, 10, GymPalette.border) { showQuickWeightOverlay(ex) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
+            pillsRow.addView(makeBtn("${ex.reps} rep", GymPalette.surface, GymPalette.text, 11.5f, 8, 4, 10, GymPalette.border) { showQuickRepsOverlay(ex) })
             inner.addView(pillsRow)
 
-            val setsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(2)) }
+            // Pallini serie: VERDE = fatta, GIALLO = prossima (rimosso badge "MANCANO X SERIE")
+            val setsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
             for (i in 1..ex.sets) {
                 val isDone = i <= ex.completedSets; val isNext = i == ex.completedSets + 1
                 setsRow.addView(TextView(this).apply {
                     text = if (isDone) "✓" else "$i"
                     setTextColor(if (isDone) Color.WHITE else if (isNext) Color.parseColor("#1A1A1A") else GymPalette.muted)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
                     background = pillBg(if (isDone) GymPalette.doneGreen else if (isNext) GymPalette.accent else GymPalette.surface, 7, if (isDone) GymPalette.doneGreen else if (isNext) GymPalette.accent else Color.parseColor("#444444"), if (isDone || isNext) 2 else 1)
-                    layoutParams = LinearLayout.LayoutParams(dp(25), dp(25)).apply { leftMargin = dp(2); rightMargin = dp(2) }
+                    layoutParams = LinearLayout.LayoutParams(dp(27), dp(27)).apply { leftMargin = dp(2); rightMargin = dp(2) }
                     setOnClickListener { ex.completedSets = if (i <= ex.completedSets) i - 1 else i; saveData(); renderFocus() }
                 })
             }
             inner.addView(setsRow)
 
-            val missing = max(0, ex.sets - ex.completedSets)
-            val missingMsg = when { missing == 0 -> "TUTTE LE SERIE COMPLETATE ✓"; missing == 1 && ex.sets > 1 -> "MANCA 1 SERIE (ULTIMA!)"; else -> "MANCANO $missing SERIE" }
-            inner.addView(TextView(this).apply {
-                text = missingMsg; setTextColor(if (missing == 0) GymPalette.doneGreen else GymPalette.accent)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f); typeface = Typeface.DEFAULT_BOLD
-                background = pillBg(if (missing == 0) Color.parseColor("#1B331C") else Color.parseColor("#2E2810"), 6); setPadding(dp(8), dp(2), dp(8), dp(2))
-            })
-
             val rem = when (ts.state) { "running" -> max(0L, ts.endWallMs - now); "paused" -> ts.pausedMs; "finished" -> 0L; else -> ts.totalMs }
-            val timerTv = TextView(this).apply { text = fmtTime(rem, ceilMode = true); setTextColor(if (ts.state == "finished") GymPalette.accent else GymPalette.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 35f); typeface = Typeface.DEFAULT_BOLD; fontFeatureSettings = "tnum"; gravity = Gravity.CENTER }
+            val timerTv = TextView(this).apply { text = fmtTime(rem, ceilMode = true); setTextColor(if (ts.state == "finished") GymPalette.accent else GymPalette.text); setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f); typeface = Typeface.DEFAULT_BOLD; fontFeatureSettings = "tnum"; gravity = Gravity.CENTER }
             focusTimerTv = timerTv; inner.addView(timerTv)
 
             val nextSetNum = ex.completedSets + 1; val isLastPending = ex.completedSets == ex.sets - 1
             val statusText = when (ts.state) {
                 "running" -> "RECUPERO IN CORSO"
                 "paused" -> "IN PAUSA"
-                "finished" -> if (isLastPending) "TEMPO SCADUTO • FAI L'ULTIMA (${ex.sets}ª)!" else "TEMPO SCADUTO • FAI LA ${nextSetNum}ª SERIE!"
-                else -> when { ex.completedSets >= ex.sets -> "MACCHINARIO COMPLETATO ✓"; isLastPending && ex.sets > 1 -> "ULTIMA SERIE (${ex.sets}/${ex.sets})"; else -> "FAI LA ${nextSetNum}ª SERIE" }
+                "finished" -> when {
+                    ex.completedSets >= ex.sets -> "MACCHINARIO COMPLETATO ✓"
+                    isLastPending && ex.sets > 1 -> "VAI! FAI L'ULTIMA (${ex.sets}ª SERIE)"
+                    else -> "VAI! FAI LA ${nextSetNum}ª SERIE"
+                }
+                else -> when {
+                    ex.completedSets >= ex.sets -> "MACCHINARIO COMPLETATO ✓"
+                    isLastPending && ex.sets > 1 -> "ULTIMA SERIE (${ex.sets}/${ex.sets})"
+                    else -> "FAI LA ${nextSetNum}ª SERIE"
+                }
             }
-            val statusTv = TextView(this).apply { text = statusText; setTextColor(if (ts.state == "running" || ts.state == "finished") GymPalette.accent else GymPalette.muted); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(3)) }
+            val statusTv = TextView(this).apply {
+                text = statusText
+                setTextColor(if (ts.state == "running" || ts.state == "finished") GymPalette.accent else GymPalette.muted)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (ts.state == "finished") 10.5f else 9.5f)
+                typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4))
+            }
             focusStatusTv = statusTv; inner.addView(statusTv)
 
             ringFrame.setProgress(if (ts.state == "finished") 0f else if (ts.totalMs > 0) rem.toFloat() / ts.totalMs else 1f)
             inner.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
 
+            // Pulsante principale: a 00:00 mostra subito "FINE Xª • RECUPERO" (senza dover premere "OK")!
             val mainBtnText: String; var mainBg = GymPalette.accent; var mainFg = Color.parseColor("#1A1A1A")
             when (ts.state) {
                 "running" -> { mainBtnText = "PAUSA"; mainBg = GymPalette.surface2; mainFg = GymPalette.text }
                 "paused" -> mainBtnText = "RIPRENDI"
-                "finished" -> mainBtnText = "OK • VAI ALLA ${nextSetNum}ª SERIE"
-                else -> mainBtnText = when { ex.completedSets >= ex.sets -> "✓ PROSSIMO MACCHINARIO"; isLastPending && ex.sets > 1 -> "✓ COMPLETA ${ex.sets}ª & FINE"; ex.sets == 1 -> "✓ COMPLETA MACCHINARIO"; else -> "FINE ${nextSetNum}ª • RECUPERO (${ex.rest}s)" }
+                else -> mainBtnText = when {
+                    ex.completedSets >= ex.sets -> "✓ PROSSIMO MACCHINARIO"
+                    isLastPending && ex.sets > 1 -> "✓ COMPLETA ${ex.sets}ª & FINE"
+                    ex.sets == 1 -> "✓ COMPLETA MACCHINARIO"
+                    else -> "FINE ${nextSetNum}ª • RECUPERO (${ex.rest}s)"
+                }
             }
-            inner.addView(makeBtn(mainBtnText, mainBg, mainFg, 11f, 10, 9, 8) { handleRestFocusAction(ex) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) } })
+            inner.addView(makeBtn(mainBtnText, mainBg, mainFg, 11f, 10, 10, 8) { handleRestFocusAction(ex) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) } })
 
             val subRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             if (ts.state == "running" || ts.state == "paused") {
                 subRow.addView(makeBtn("SALTA", Color.TRANSPARENT, GymPalette.muted, 10f, 7, 4, 8, GymPalette.border) { stopAndClearTimer(ex); renderFocus() }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
-            } else if (ts.state == "finished") {
-                subRow.addView(makeBtn("GIÀ FATTA → RECUPERO", Color.TRANSPARENT, GymPalette.muted, 9.5f, 7, 4, 8, GymPalette.border) {
-                    if (ex.completedSets == ex.sets - 1) { ex.completedSets = ex.sets; saveData(); stopAndClearTimer(); showToastMsg("${ex.name} ✓ Completato!"); currentExerciseId = null; renderList() }
-                    else if (ex.completedSets < ex.sets) { ex.completedSets += 1; saveData(); startRestTimer(ex) }
-                }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
             } else if (ex.completedSets >= ex.sets - 1 || ex.sets == 1) {
                 subRow.addView(makeBtn("SOLO TIMER", Color.TRANSPARENT, GymPalette.muted, 10f, 7, 4, 8, GymPalette.border) { startRestTimer(ex) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) } })
             }
@@ -572,8 +580,8 @@ class MainActivity : Activity() {
         when (ts.state) {
             "running" -> { ts.pausedMs = max(0L, ts.endWallMs - now); ts.state = "paused"; TimerStore.save(this, ts); TimerStore.cancelAlarm(this); TimerStore.stopFgService(this); renderFocus() }
             "paused" -> { ts.endWallMs = now + ts.pausedMs; ts.state = "running"; ts.alertFired = false; TimerStore.save(this, ts); TimerStore.scheduleAlarm(this, ts.endWallMs); TimerStore.startFgService(this, "${ex.name} • Recupero"); renderFocus() }
-            "finished" -> { ts.state = "idle"; ts.pausedMs = ex.rest * 1000L; ts.totalMs = ex.rest * 1000L; ts.alertFired = false; TimerStore.save(this, ts); renderFocus() }
             else -> {
+                // Sia in "idle" che in "finished": quando clicchi hai finito la serie!
                 if (ex.completedSets == ex.sets - 1 && ex.sets > 1) { ex.completedSets = ex.sets; saveData(); stopAndClearTimer(); showToastMsg("${ex.name} ✓ Completato!"); currentExerciseId = null; renderList(); return }
                 if (ex.completedSets >= ex.sets) { stopAndClearTimer(); currentExerciseId = null; renderList(); return }
                 ex.completedSets += 1; saveData(); startRestTimer(ex)
@@ -761,7 +769,7 @@ class MainActivity : Activity() {
         wrap.addView(row); return wrap
     }
 
-    // ==================== 4. GUIDA (TESTI INVARIATI) ====================
+    // ==================== 4. GUIDA ====================
     private fun renderGuide() {
         currentScreen = Screen.GUIDE
         val (scroll, box) = scrollContainer(10, 10)
